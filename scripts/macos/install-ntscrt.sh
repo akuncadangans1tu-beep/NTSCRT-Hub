@@ -7,14 +7,37 @@ APP_DEST="/Applications/NTSCRT.app"
 MEDIA_DIR="$HOME/Desktop/NTSCRT-Media"
 EXPORTS_DIR="$HOME/Desktop/NTSCRT-Exports"
 
-TMP_DIR="$(mktemp -d)"
+TMP_DIR="$(cd "$(mktemp -d)" && pwd -P)"
 MOUNT_DIR=""
 
-cleanup() {
-  if [[ -n "$MOUNT_DIR" ]] && mount | grep -q " on ${MOUNT_DIR} "; then
-    hdiutil detach "$MOUNT_DIR" -quiet || hdiutil detach "$MOUNT_DIR" -force -quiet || true
+detach_dmg() {
+  local target="$1"
+  [[ -z "$target" ]] && return 0
+  local real_target="$target"
+  if [[ -d "$target" ]]; then
+    real_target="$(cd "$target" 2>/dev/null && pwd -P || echo "$target")"
   fi
-  rm -rf "$TMP_DIR"
+  local mtab
+  mtab="$(mount 2>/dev/null || true)"
+  if grep -Fq " on ${real_target} " <<<"$mtab" || grep -Fq " on ${target} " <<<"$mtab"; then
+    hdiutil detach "$real_target" -quiet || {
+      sleep 1
+      hdiutil detach "$real_target" -force -quiet || true
+    }
+  fi
+}
+
+cleanup() {
+  local exit_code=$?
+  detach_dmg "$MOUNT_DIR"
+  local mtab
+  mtab="$(mount 2>/dev/null || true)"
+  if [[ -n "$MOUNT_DIR" ]] && grep -Fq " on ${MOUNT_DIR} " <<<"$mtab"; then
+    echo "WARNING: DMG mount point is still busy (${MOUNT_DIR}); skipping temp directory removal." >&2
+  else
+    rm -rf "$TMP_DIR" 2>/dev/null || true
+  fi
+  exit "$exit_code"
 }
 trap cleanup EXIT
 
@@ -102,6 +125,8 @@ fi
 sudo rm -rf "$APP_DEST"
 sudo ditto "${MOUNT_DIR}/NTSCRT.app" "$APP_DEST"
 sudo xattr -dr com.apple.quarantine "$APP_DEST" 2>/dev/null || true
+detach_dmg "$MOUNT_DIR"
+MOUNT_DIR=""
 
 APP_BIN="${APP_DEST}/Contents/MacOS/NTSCRT"
 if [[ ! -x "$APP_BIN" ]]; then
