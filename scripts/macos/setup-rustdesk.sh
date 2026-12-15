@@ -88,7 +88,7 @@ ASSET_DIGEST="$(printf '%s\n' "$RELEASE_INFO" | sed -n '4p')"
 
 DMG_PATH="${TMP_DIR}/${ASSET_NAME}"
 echo "Downloading ${ASSET_NAME} (RustDesk ${RD_TAG})..."
-curl -fsSL --retry 3 -A "NTSCRT-Hub" -o "$DMG_PATH" "$ASSET_URL"
+curl -fsSL --retry 3 --max-time 180 -A "NTSCRT-Hub" -o "$DMG_PATH" "$ASSET_URL"
 
 if [[ "$ASSET_DIGEST" == sha256:* ]]; then
   EXPECTED_HASH="$(printf '%s' "${ASSET_DIGEST#sha256:}" | tr '[:upper:]' '[:lower:]')"
@@ -198,7 +198,18 @@ for _ in $(seq 1 15); do
   sleep 1
 done
 
-osascript -e 'tell application "RustDesk" to quit' >/dev/null 2>&1 || true
+python3 - <<'PY' || true
+import subprocess
+try:
+    subprocess.run(
+        ["osascript", "-e", 'tell application "RustDesk" to quit'],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+    )
+except subprocess.TimeoutExpired:
+    pass
+PY
 sleep 2
 pkill -x RustDesk 2>/dev/null || true
 sleep 1
@@ -214,6 +225,7 @@ subprocess.run(
     [rd_bin, "--password", password],
     stdout=subprocess.DEVNULL,
     stderr=subprocess.DEVNULL,
+    timeout=20,
     check=True,
 )
 PY
@@ -228,7 +240,31 @@ echo $! > /tmp/ntscrt-caffeinate.pid
 echo "Waiting for RustDesk ID registration..."
 RD_ID=""
 for _ in $(seq 1 20); do
-  RAW_ID="$("$APP_BIN" --get-id 2>/dev/null | tr -d '\r' | grep -E '^[[:space:]]*[0-9]{5,15}[[:space:]]*$' | tail -n 1 | tr -d '[:space:]' || true)"
+  RAW_ID="$(RUSTDESK_BIN="$APP_BIN" python3 - <<'PY'
+import os
+import re
+import subprocess
+
+try:
+    res = subprocess.run(
+        [os.environ["RUSTDESK_BIN"], "--get-id"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        timeout=15,
+    )
+except (subprocess.TimeoutExpired, OSError):
+    raise SystemExit(0)
+
+matches = [
+    line.strip()
+    for line in (res.stdout or "").splitlines()
+    if re.fullmatch(r"[0-9]{5,15}", line.strip())
+]
+if matches:
+    print(matches[-1])
+PY
+)"
   if [[ -n "$RAW_ID" ]]; then
     RD_ID="$RAW_ID"
     break

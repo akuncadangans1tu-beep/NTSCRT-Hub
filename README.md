@@ -1,6 +1,6 @@
 # NTSCRT-Hub
 
-Menjalankan aplikasi GUI **[NTSCRT](https://github.com/finnmckenty/NTSCRT)** di **GitHub-hosted runner** (bukan self-hosted) pada **Windows** dan **macOS**, dengan remote desktop simpel memakai **[RustDesk](https://rustdesk.com/download)** — **tanpa Tailscale, tanpa VPN, dan tanpa daftar akun**.
+Menjalankan aplikasi GUI **[NTSCRT](https://github.com/finnmckenty/NTSCRT)** di **GitHub-hosted runner** (bukan self-hosted) pada **Windows** dan **macOS**, dengan remote desktop simpel memakai **[RustDesk](https://rustdesk.com/download)** — **tanpa Tailscale dan tanpa VPN** (bisa dibuka lewat [RustDesk Web Client](https://rustdesk.com/web) di browser atau aplikasi RustDesk; server publik RustDesk meminta login gratis Google/GitHub di sisi pengontrol).
 
 Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCRT` serta rilis resmi `rustdesk/rustdesk` dengan verifikasi checksum SHA-256 dari GitHub Releases API, sehingga sesi cepat siap dipakai.
 
@@ -34,7 +34,7 @@ Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCR
 2. Tambahkan **1 secret saja**:
    - Name: `RUSTDESK_PASSWORD`
    - Value: password pilihan Anda (**minimal 12 karakter**, unik dan acak).
-3. Pasang aplikasi **[RustDesk](https://rustdesk.com/download)** di PC, Mac, atau HP Anda (gratis, tidak perlu login/buat akun).
+3. Untuk mengontrol runner dari perangkat Anda, pakai **[RustDesk Web Client](https://rustdesk.com/web)** langsung dari browser (tanpa install aplikasi), atau pasang aplikasi **[RustDesk](https://rustdesk.com/download)** di PC, Mac, atau HP Anda. *(Catatan: server publik RustDesk sekarang mewajibkan login gratis di sisi pengontrol memakai akun Google/GitHub.)*
 
 ---
 
