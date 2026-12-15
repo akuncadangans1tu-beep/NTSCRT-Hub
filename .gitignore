@@ -1,0 +1,11 @@
+# OS & temporary files
+.DS_Store
+Thumbs.db
+tmp/
+*.log
+
+# Downloaded releases / local artifacts
+*.zip
+*.dmg
+*.exe
+*.app/
