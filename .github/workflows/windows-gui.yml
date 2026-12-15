@@ -1,0 +1,223 @@
+name: Windows GUI (NTSCRT via Tailscale RDP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "Durasi maksimal sesi dalam menit (5-330)"
+        required: true
+        default: "60"
+        type: string
+      runner:
+        description: "Runner GitHub-hosted Windows"
+        required: true
+        default: "windows-latest"
+        type: choice
+        options:
+          - windows-latest
+          - windows-2025
+          - windows-2022
+      ntscrt_version:
+        description: "Versi rilis NTSCRT dari finnmckenty/NTSCRT (latest atau tag mis. v0.30.4)"
+        required: true
+        default: "latest"
+        type: string
+      rdp_username:
+        description: "Username RDP lokal di runner"
+        required: true
+        default: "ntscrt"
+        type: string
+      grant_admin:
+        description: "Berikan hak Administrator ke akun RDP (default false)"
+        required: false
+        default: false
+        type: boolean
+      media_url:
+        description: "Opsional: URL http(s) gambar/video untuk diunduh ke C:\\NTSCRT\\Media"
+        required: false
+        default: ""
+        type: string
+      upload_exports:
+        description: "Upload isi C:\\NTSCRT\\Exports sebagai Artifact (PERINGATAN: repo publik!)"
+        required: false
+        default: false
+        type: boolean
+      ts_tags:
+        description: "Tag Tailscale untuk autentikasi OAuth (abaikan jika pakai TS_AUTHKEY)"
+        required: false
+        default: "tag:ci"
+        type: string
+
+concurrency:
+  group: ntscrt-windows-gui
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    name: NTSCRT Windows GUI
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate secrets and inputs
+        id: check
+        shell: pwsh
+        env:
+          INPUT_DURATION: ${{ inputs.duration_minutes }}
+          INPUT_USERNAME: ${{ inputs.rdp_username }}
+          INPUT_TS_TAGS: ${{ inputs.ts_tags }}
+          INPUT_MEDIA_URL: ${{ inputs.media_url }}
+          HAS_AUTHKEY: ${{ secrets.TS_AUTHKEY != '' }}
+          HAS_OAUTH: ${{ secrets.TS_OAUTH_CLIENT_ID != '' && secrets.TS_OAUTH_SECRET != '' }}
+          HAS_RDP_PASS: ${{ secrets.RDP_PASSWORD != '' }}
+        run: |
+          $duration = 0
+          if (-not [int]::TryParse($env:INPUT_DURATION, [ref]$duration) -or $duration -lt 5 -or $duration -gt 330) {
+            throw "duration_minutes must be an integer between 5 and 330 (got '$($env:INPUT_DURATION)')."
+          }
+          if ($env:INPUT_USERNAME.Trim() -notmatch '^[A-Za-z0-9._-]{1,20}$') {
+            throw "rdp_username must be 1-20 characters (letters, digits, dot, underscore, hyphen)."
+          }
+          if ($env:HAS_RDP_PASS -ne "true") {
+            throw "Missing required GitHub Secret: RDP_PASSWORD."
+          }
+          if ($env:HAS_OAUTH -eq "true") {
+            if ([string]::IsNullOrWhiteSpace($env:INPUT_TS_TAGS)) {
+              throw "ts_tags must not be empty when authenticating with Tailscale OAuth."
+            }
+            $authMode = "oauth"
+          } elseif ($env:HAS_AUTHKEY -eq "true") {
+            $authMode = "authkey"
+          } else {
+            throw "Missing Tailscale credentials. Set either TS_AUTHKEY or both TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET."
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:INPUT_MEDIA_URL)) {
+            $parsed = [System.Uri]$env:INPUT_MEDIA_URL.Trim()
+            if ($parsed.Scheme -ne "https" -and $parsed.Scheme -ne "http") {
+              throw "media_url must start with http:// or https://."
+            }
+          }
+          "auth_mode=$authMode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "duration_minutes=$duration" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Validation passed (auth_mode=$authMode, duration_minutes=$duration)."
+
+      - name: Install and configure NTSCRT (Windows x64, DX12 WARP)
+        id: ntscrt
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.ntscrt_version }}
+          INPUT_MEDIA_URL: ${{ inputs.media_url }}
+        run: |
+          .\scripts\windows\install-ntscrt.ps1 `
+            -Version $env:INPUT_VERSION `
+            -InstallDir "C:\NTSCRT" `
+            -MediaUrl $env:INPUT_MEDIA_URL
+
+      - name: Connect Tailscale (OAuth client)
+        if: steps.check.outputs.auth_mode == 'oauth'
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: ${{ inputs.ts_tags }}
+          hostname: ntscrt-win-${{ github.run_id }}
+
+      - name: Connect Tailscale (Auth key)
+        if: steps.check.outputs.auth_mode == 'authkey'
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: ntscrt-win-${{ github.run_id }}
+
+      - name: Enable private RDP (Tailscale only)
+        id: rdp
+        shell: pwsh
+        env:
+          RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
+          RDP_GRANT_ADMIN: ${{ inputs.grant_admin }}
+          INPUT_USERNAME: ${{ inputs.rdp_username }}
+        run: |
+          .\scripts\windows\setup-rdp.ps1 `
+            -Username $env:INPUT_USERNAME `
+            -InstallDir "C:\NTSCRT"
+
+      - name: Publish connection summary
+        shell: pwsh
+        env:
+          TS_IP: ${{ steps.rdp.outputs.tailscale_ip }}
+          TS_DNS: ${{ steps.rdp.outputs.tailscale_dns }}
+          RDP_USER: ${{ steps.rdp.outputs.rdp_user }}
+          NTSCRT_TAG: ${{ steps.ntscrt.outputs.tag }}
+          DURATION: ${{ steps.check.outputs.duration_minutes }}
+        run: |
+          $hostLine = if ($env:TS_DNS) { "``$($env:TS_IP)`` (atau MagicDNS: ``$($env:TS_DNS)``)" } else { "``$($env:TS_IP)``" }
+          $summary = @"
+          ## NTSCRT Windows GUI siap dipakai
+
+          - **Versi NTSCRT:** ``$($env:NTSCRT_TAG)``
+          - **Tailscale IPv4:** $hostLine
+          - **Port:** ``3389`` (RDP dengan NLA, dibatasi ke subnet Tailscale ``100.64.0.0/10``)
+          - **Username:** ``$($env:RDP_USER)`` (jika aplikasi RDP meminta domain, gunakan ``.\$($env:RDP_USER)``)
+          - **Password:** gunakan nilai secret ``RDP_PASSWORD`` (tidak pernah dicetak ke log)
+          - **Durasi maksimal:** ``$($env:DURATION)`` menit
+
+          ### Cara masuk
+          1. Pastikan **Tailscale** aktif di perangkat Anda dan tergabung ke tailnet yang sama.
+          2. Buka **Remote Desktop / Windows App**, tambahkan PC ``$($env:TS_IP)``.
+          3. Login dengan username ``.\$($env:RDP_USER)`` dan password dari secret ``RDP_PASSWORD``.
+          4. Klik dua kali shortcut **NTSCRT** di Desktop.
+
+          ### Catatan
+          - Runner Windows GitHub-hosted tidak memiliki GPU fisik; NTSCRT dijalankan memakai **DirectX 12 WARP (software rendering)** sehingga shader berat/video real-time lebih lambat dibanding GPU asli.
+          - Untuk berhenti lebih cepat, klik dua kali **Stop Runner Session** di Desktop atau tekan **Cancel workflow** di GitHub Actions.
+          - Semua file pada VM ini otomatis terhapus saat job selesai.
+          "@
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary -Encoding UTF8
+          Write-Host "RDP READY -> ${env:TS_IP}:3389 (user: ${env:RDP_USER}, NTSCRT: ${env:NTSCRT_TAG})"
+
+      - name: Keep session alive
+        shell: pwsh
+        env:
+          DURATION_MINUTES: ${{ steps.check.outputs.duration_minutes }}
+        run: |
+          $endTime = (Get-Date).AddMinutes([int]$env:DURATION_MINUTES)
+          $stopFile = "C:\NTSCRT\.stop-session"
+          $nextLog = Get-Date
+          Write-Host "Session active until $($endTime.ToUniversalTime().ToString('u'))."
+          while ((Get-Date) -lt $endTime) {
+            if (Test-Path $stopFile) {
+              Write-Host "Stop signal detected ($stopFile). Ending session gracefully..."
+              break
+            }
+            if ((Get-Date) -ge $nextLog) {
+              $remaining = [math]::Max(0, [math]::Ceiling(($endTime - (Get-Date)).TotalMinutes))
+              Write-Host "[$(Get-Date -Format 'u')] Active — approx. $remaining min remaining."
+              $nextLog = (Get-Date).AddMinutes(5)
+            }
+            Start-Sleep -Seconds 15
+          }
+          Write-Host "Session loop finished."
+
+      - name: Upload exports (opt-in only)
+        if: ${{ always() && inputs.upload_exports }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ntscrt-windows-exports-${{ github.run_id }}
+          path: C:\NTSCRT\Exports
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Cleanup session markers
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -Path "C:\NTSCRT\.stop-session" -Force -ErrorAction SilentlyContinue

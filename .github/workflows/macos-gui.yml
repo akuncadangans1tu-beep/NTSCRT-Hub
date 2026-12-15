@@ -1,0 +1,222 @@
+name: macOS GUI (NTSCRT via Tailscale VNC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "Durasi maksimal sesi dalam menit (5-330)"
+        required: true
+        default: "60"
+        type: string
+      runner:
+        description: "Runner GitHub-hosted macOS"
+        required: true
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-latest
+          - macos-15-intel
+      ntscrt_version:
+        description: "Versi rilis NTSCRT dari finnmckenty/NTSCRT (latest atau tag mis. v0.30.4)"
+        required: true
+        default: "latest"
+        type: string
+      media_url:
+        description: "Opsional: URL http(s) gambar/video untuk diunduh ke ~/Desktop/NTSCRT-Media"
+        required: false
+        default: ""
+        type: string
+      upload_exports:
+        description: "Upload isi ~/Desktop/NTSCRT-Exports sebagai Artifact (PERINGATAN: repo publik!)"
+        required: false
+        default: false
+        type: boolean
+      ts_tags:
+        description: "Tag Tailscale untuk autentikasi OAuth (abaikan jika pakai TS_AUTHKEY)"
+        required: false
+        default: "tag:ci"
+        type: string
+
+concurrency:
+  group: ntscrt-macos-gui
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    name: NTSCRT macOS GUI
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate secrets and inputs
+        id: check
+        shell: bash
+        env:
+          INPUT_DURATION: ${{ inputs.duration_minutes }}
+          INPUT_TS_TAGS: ${{ inputs.ts_tags }}
+          INPUT_MEDIA_URL: ${{ inputs.media_url }}
+          HAS_AUTHKEY: ${{ secrets.TS_AUTHKEY != '' }}
+          HAS_OAUTH: ${{ secrets.TS_OAUTH_CLIENT_ID != '' && secrets.TS_OAUTH_SECRET != '' }}
+          HAS_VNC_PASS: ${{ secrets.VNC_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$INPUT_DURATION" =~ ^[0-9]+$ ]] || (( INPUT_DURATION < 5 || INPUT_DURATION > 330 )); then
+            echo "ERROR: duration_minutes must be an integer between 5 and 330 (got '${INPUT_DURATION}')." >&2
+            exit 1
+          fi
+          if [[ "$HAS_VNC_PASS" != "true" ]]; then
+            echo "ERROR: Missing required GitHub Secret: VNC_PASSWORD." >&2
+            exit 1
+          fi
+          if [[ "$HAS_OAUTH" == "true" ]]; then
+            if [[ -z "${INPUT_TS_TAGS// /}" ]]; then
+              echo "ERROR: ts_tags must not be empty when authenticating with Tailscale OAuth." >&2
+              exit 1
+            fi
+            AUTH_MODE="oauth"
+          elif [[ "$HAS_AUTHKEY" == "true" ]]; then
+            AUTH_MODE="authkey"
+          else
+            echo "ERROR: Missing Tailscale credentials. Set either TS_AUTHKEY or both TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET." >&2
+            exit 1
+          fi
+          if [[ -n "${INPUT_MEDIA_URL// /}" ]]; then
+            if ! [[ "$INPUT_MEDIA_URL" =~ ^https?:// ]]; then
+              echo "ERROR: media_url must start with http:// or https://." >&2
+              exit 1
+            fi
+          fi
+          {
+            echo "auth_mode=${AUTH_MODE}"
+            echo "duration_minutes=${INPUT_DURATION}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Validation passed (auth_mode=${AUTH_MODE}, duration_minutes=${INPUT_DURATION})."
+
+      - name: Install NTSCRT (macOS DMG)
+        id: ntscrt
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NTSCRT_VERSION: ${{ inputs.ntscrt_version }}
+          MEDIA_URL: ${{ inputs.media_url }}
+        run: bash ./scripts/macos/install-ntscrt.sh
+
+      - name: Connect Tailscale (OAuth client)
+        if: steps.check.outputs.auth_mode == 'oauth'
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: ${{ inputs.ts_tags }}
+          hostname: ntscrt-mac-${{ github.run_id }}
+
+      - name: Connect Tailscale (Auth key)
+        if: steps.check.outputs.auth_mode == 'authkey'
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: ntscrt-mac-${{ github.run_id }}
+
+      - name: Enable Screen Sharing / VNC
+        id: vnc
+        shell: bash
+        env:
+          VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
+        run: bash ./scripts/macos/setup-vnc.sh
+
+      - name: Publish connection summary
+        shell: bash
+        env:
+          TS_IP: ${{ steps.vnc.outputs.tailscale_ip }}
+          TS_DNS: ${{ steps.vnc.outputs.tailscale_dns }}
+          VNC_USER: ${{ steps.vnc.outputs.vnc_user }}
+          DISPLAY_STATUS: ${{ steps.vnc.outputs.display_status }}
+          NTSCRT_TAG: ${{ steps.ntscrt.outputs.tag }}
+          DURATION: ${{ steps.check.outputs.duration_minutes }}
+        run: |
+          set -euo pipefail
+          HOST_LINE="\`${TS_IP}\`"
+          if [[ -n "$TS_DNS" ]]; then
+            HOST_LINE="\`${TS_IP}\` (atau MagicDNS: \`${TS_DNS}\`)"
+          fi
+          DISPLAY_NOTE="Display terdeteksi."
+          if [[ "$DISPLAY_STATUS" != "detected" ]]; then
+            DISPLAY_NOTE="⚠️ Display tidak terdeteksi — jika layar VNC hitam, batalkan dan jalankan ulang untuk mendapat host VM baru."
+          fi
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## NTSCRT macOS GUI siap dipakai
+
+          - **Versi NTSCRT:** \`${NTSCRT_TAG}\`
+          - **Tailscale IPv4:** ${HOST_LINE}
+          - **Alamat VNC:** \`vnc://${TS_IP}:5900\`
+          - **Username:** \`${VNC_USER}\`
+          - **Password:** gunakan nilai secret \`VNC_PASSWORD\` (tidak pernah dicetak ke log)
+          - **Status Display:** ${DISPLAY_NOTE}
+          - **Durasi maksimal:** \`${DURATION}\` menit
+
+          ### Cara masuk
+          1. Pastikan **Tailscale** aktif di perangkat Anda dan tergabung ke tailnet yang sama.
+          2. Gunakan **Apple Screen Sharing** (macOS), **TigerVNC 1.14+**, atau **bVNC** (Android/iOS) ke \`vnc://${TS_IP}:5900\`.
+             *(Catatan: RealVNC Viewer tidak kompatibel dengan protokol RFB 003.889 milik Apple; autentikasi VNC lama hanya membaca 8 karakter pertama password.)*
+          3. Jalankan **Open NTSCRT.command** di Desktop atau buka **NTSCRT** dari \`/Applications\`.
+
+          ### Catatan
+          - Untuk berhenti lebih cepat, jalankan **Stop Session.command** di Desktop atau tekan **Cancel workflow** di GitHub Actions.
+          - Semua file pada VM ini otomatis terhapus saat job selesai.
+          EOF
+          echo "VNC READY -> vnc://${TS_IP}:5900 (user: ${VNC_USER}, NTSCRT: ${NTSCRT_TAG}, display: ${DISPLAY_STATUS})"
+
+      - name: Keep session alive
+        shell: bash
+        env:
+          DURATION_MINUTES: ${{ steps.check.outputs.duration_minutes }}
+        run: |
+          set -euo pipefail
+          END_EPOCH=$(( $(date +%s) + DURATION_MINUTES * 60 ))
+          STOP_FILE="/tmp/ntscrt-stop-session"
+          NEXT_LOG=0
+          echo "Session active for up to ${DURATION_MINUTES} minutes."
+          while (( $(date +%s) < END_EPOCH )); do
+            if [[ -f "$STOP_FILE" ]]; then
+              echo "Stop signal detected (${STOP_FILE}). Ending session gracefully..."
+              break
+            fi
+            NOW=$(date +%s)
+            if (( NOW >= NEXT_LOG )); then
+              REM=$(( (END_EPOCH - NOW + 59) / 60 ))
+              echo "[$(date -u '+%Y-%m-%d %H:%M:%S UTC')] Active — approx. ${REM} min remaining."
+              NEXT_LOG=$(( NOW + 300 ))
+            fi
+            sleep 15
+          done
+          echo "Session loop finished."
+
+      - name: Upload exports (opt-in only)
+        if: ${{ always() && inputs.upload_exports }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ntscrt-macos-exports-${{ github.run_id }}
+          path: ${{ steps.ntscrt.outputs.exports_dir }}
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Cleanup session
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f /tmp/ntscrt-caffeinate.pid ]]; then
+            kill "$(cat /tmp/ntscrt-caffeinate.pid)" 2>/dev/null || true
+            rm -f /tmp/ntscrt-caffeinate.pid
+          fi
+          rm -f /tmp/ntscrt-stop-session
+          sudo launchctl disable system/com.apple.screensharing 2>/dev/null || true
+          sudo launchctl bootout system/com.apple.screensharing 2>/dev/null || true
