@@ -35,6 +35,57 @@ function Invoke-GitHubApi {
     return Invoke-RestMethod -Uri $Uri -Headers $baseHeaders -TimeoutSec 60
 }
 
+function Invoke-ProcessWithTimeout {
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [string]$RawArguments = "",
+        [int]$TimeoutSeconds = 30
+    )
+
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $FilePath
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+
+    if ($RawArguments) {
+        $psi.Arguments = $RawArguments
+    } else {
+        foreach ($arg in $Arguments) {
+            [void]$psi.ArgumentList.Add($arg)
+        }
+    }
+
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
+
+    $exited = $proc.WaitForExit($TimeoutSeconds * 1000)
+    if (-not $exited) {
+        try { $proc.Kill($true) } catch {}
+        return [PSCustomObject]@{
+            TimedOut = $true
+            ExitCode = -1
+            StdOut   = ""
+            StdErr   = ""
+        }
+    }
+
+    # Bound pipe drain so detached child processes inheriting handles cannot deadlock us.
+    [void][System.Threading.Tasks.Task]::WhenAll(@($stdoutTask, $stderrTask)).Wait(5000)
+    $stdOut = if ($stdoutTask.IsCompletedSuccessfully) { $stdoutTask.Result } else { "" }
+    $stdErr = if ($stderrTask.IsCompletedSuccessfully) { $stderrTask.Result } else { "" }
+
+    return [PSCustomObject]@{
+        TimedOut = $false
+        ExitCode = $proc.ExitCode
+        StdOut   = $stdOut
+        StdErr   = $stdErr
+    }
+}
+
 $passwordPlain = $env:RUSTDESK_PASSWORD
 if ([string]::IsNullOrEmpty($passwordPlain)) {
     throw "RUSTDESK_PASSWORD environment variable is empty. Set the RUSTDESK_PASSWORD GitHub Secret."
@@ -46,20 +97,22 @@ if ($passwordPlain.Length -lt 12) {
 Write-Host "Fetching latest RustDesk release metadata..."
 $release = Invoke-GitHubApi -Uri "https://api.github.com/repos/rustdesk/rustdesk/releases/latest"
 $rdTag = [string]$release.tag_name
-$asset = $release.assets | Where-Object { $_.name -match '^rustdesk-.*-x86_64\.exe$' } | Select-Object -First 1
+$asset = $release.assets | Where-Object { $_.name -match '^rustdesk-.*-x86_64\.msi$' } | Select-Object -First 1
 if (-not $asset) {
     $available = ($release.assets | ForEach-Object { $_.name }) -join ", "
-    throw "No Windows x86_64 installer found in RustDesk release '$rdTag'. Available: $available"
+    throw "No Windows x86_64 MSI installer found in RustDesk release '$rdTag'. Available: $available"
 }
 
-$tempExe = Join-Path $env:TEMP ("rustdesk-" + [guid]::NewGuid().ToString("N") + ".exe")
+$runGuid = [guid]::NewGuid().ToString("N")
+$tempMsi = Join-Path $env:TEMP "rustdesk-$runGuid.msi"
+$msiLog = Join-Path $env:TEMP "rustdesk-$runGuid-msi.log"
 try {
     Write-Host "Downloading $($asset.name) (RustDesk $rdTag)..."
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempExe -Headers @{ "User-Agent" = "NTSCRT-Hub" } -TimeoutSec 300
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempMsi -Headers @{ "User-Agent" = "NTSCRT-Hub" } -TimeoutSec 180
 
     if ($asset.digest -and ([string]$asset.digest).StartsWith("sha256:")) {
         $expectedHash = ([string]$asset.digest).Substring(7).ToLowerInvariant()
-        $actualHash = (Get-FileHash -Path $tempExe -Algorithm SHA256).Hash.ToLowerInvariant()
+        $actualHash = (Get-FileHash -Path $tempMsi -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actualHash -ne $expectedHash) {
             throw "SHA256 mismatch for $($asset.name). Expected $expectedHash, got $actualHash."
         }
@@ -68,13 +121,25 @@ try {
         Write-Warning "No SHA256 digest provided by GitHub API for $($asset.name); skipping checksum check."
     }
 
-    Write-Host "Installing RustDesk silently..."
-    $proc = Start-Process -FilePath $tempExe -ArgumentList "--silent-install" -Wait -PassThru
-    Write-Host "Installer exited with code $($proc.ExitCode)."
-} finally {
-    if (Test-Path $tempExe) {
-        Remove-Item -Path $tempExe -Force -ErrorAction SilentlyContinue
+    # Use MSI instead of `rustdesk.exe --silent-install` because the EXE installer
+    # spawns a child tray process that makes Wait/CI orchestration hang (rustdesk#16287).
+    Write-Host "Installing RustDesk MSI silently..."
+    $rawMsiArgs = "/i `"$tempMsi`" /qn /norestart INSTALLFOLDER=`"C:\Program Files\RustDesk`" CREATESTARTMENUSHORTCUTS=`"Y`" CREATEDESKTOPSHORTCUTS=`"Y`" INSTALLPRINTER=`"N`" /l*v `"$msiLog`""
+    $msiRes = Invoke-ProcessWithTimeout -FilePath "msiexec.exe" -RawArguments $rawMsiArgs -TimeoutSeconds 180
+    if ($msiRes.TimedOut -or ($msiRes.ExitCode -ne 0 -and $msiRes.ExitCode -ne 3010)) {
+        if (Test-Path $msiLog) {
+            Write-Host "--- msiexec log tail ---"
+            Get-Content -Path $msiLog -Tail 40 | Out-Host
+        }
+        if ($msiRes.TimedOut) {
+            throw "msiexec timed out after 180s while installing RustDesk."
+        }
+        throw "msiexec failed with exit code $($msiRes.ExitCode)."
     }
+    Write-Host "MSI installer finished cleanly (exit code $($msiRes.ExitCode))."
+} finally {
+    if (Test-Path $tempMsi) { Remove-Item -Path $tempMsi -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $msiLog) { Remove-Item -Path $msiLog -Force -ErrorAction SilentlyContinue }
 }
 
 $rdExe = "C:\Program Files\RustDesk\rustdesk.exe"
@@ -83,13 +148,16 @@ for ($i = 0; $i -lt 15; $i++) {
     Start-Sleep -Seconds 2
 }
 if (-not (Test-Path $rdExe)) {
-    throw "RustDesk executable not found at $rdExe after installation."
+    throw "RustDesk executable not found at $rdExe after MSI installation."
 }
 
 $svc = Get-Service -Name "RustDesk" -ErrorAction SilentlyContinue
 if (-not $svc) {
     Write-Host "Installing RustDesk Windows service..."
-    & $rdExe --install-service | Out-Null
+    $svcRes = Invoke-ProcessWithTimeout -FilePath $rdExe -Arguments @("--install-service") -TimeoutSeconds 30
+    if ($svcRes.TimedOut) {
+        Write-Warning "rustdesk.exe --install-service timed out; checking service status..."
+    }
     for ($i = 0; $i -lt 10; $i++) {
         Start-Sleep -Seconds 2
         $svc = Get-Service -Name "RustDesk" -ErrorAction SilentlyContinue
@@ -108,26 +176,32 @@ Start-Sleep -Seconds 3
 
 Write-Host "Setting permanent RustDesk password from secret..."
 $pwSet = $false
+$lastExit = -1
 for ($attempt = 1; $attempt -le 3; $attempt++) {
-    & $rdExe --password $passwordPlain *> $null
-    if ($LASTEXITCODE -eq 0) {
+    $pwRes = Invoke-ProcessWithTimeout -FilePath $rdExe -Arguments @("--password", $passwordPlain) -TimeoutSeconds 20
+    $lastExit = $pwRes.ExitCode
+    if (-not $pwRes.TimedOut -and $pwRes.ExitCode -eq 0) {
         $pwSet = $true
         break
     }
+    Write-Host "Attempt $attempt to set password did not succeed (timedOut=$($pwRes.TimedOut), exitCode=$lastExit); retrying..."
     Start-Sleep -Seconds 3
 }
 if (-not $pwSet) {
-    throw "Failed to set RustDesk permanent password (exit code $LASTEXITCODE)."
+    throw "Failed to set RustDesk permanent password (last exit code $lastExit)."
 }
 
 Write-Host "Waiting for RustDesk ID registration..."
 $rdId = ""
 for ($i = 0; $i -lt 20; $i++) {
-    $lines = (& $rdExe --get-id 2>$null | Out-String) -split '\r?\n'
-    $matchLine = $lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d{5,15}$' } | Select-Object -Last 1
-    if ($matchLine) {
-        $rdId = $matchLine
-        break
+    $idRes = Invoke-ProcessWithTimeout -FilePath $rdExe -Arguments @("--get-id") -TimeoutSeconds 15
+    if (-not $idRes.TimedOut -and $idRes.StdOut) {
+        $lines = $idRes.StdOut -split '\r?\n'
+        $matchLine = $lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d{5,15}$' } | Select-Object -Last 1
+        if ($matchLine) {
+            $rdId = $matchLine
+            break
+        }
     }
     Start-Sleep -Seconds 3
 }

@@ -80,6 +80,7 @@ jobs:
 
       - name: Install NTSCRT (macOS DMG)
         id: ntscrt
+        timeout-minutes: 5
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -89,6 +90,7 @@ jobs:
 
       - name: Install and start RustDesk
         id: rustdesk
+        timeout-minutes: 6
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -120,7 +122,7 @@ jobs:
           - **Durasi maksimal:** \`${DURATION}\` menit
 
           ### Cara masuk
-          1. Buka aplikasi **RustDesk** di PC/Mac/HP Anda (download di [rustdesk.com](https://rustdesk.com/download) — tanpa daftar akun).
+          1. Buka **[RustDesk Web Client](https://rustdesk.com/web)** di browser, atau aplikasi **[RustDesk](https://rustdesk.com/download)** di PC/Mac/HP Anda *(server publik RustDesk meminta login gratis Google/GitHub di sisi pengontrol)*.
           2. Masukkan **RustDesk ID** \`${RD_ID}\` lalu klik **Connect**.
           3. Masukkan password dari secret \`RUSTDESK_PASSWORD\`.
           4. Jalankan **Open NTSCRT.command** di Desktop atau buka **NTSCRT** dari \`/Applications\`.
