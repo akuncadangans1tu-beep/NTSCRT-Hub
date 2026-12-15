@@ -74,7 +74,15 @@ function Invoke-ProcessWithTimeout {
     }
 
     # Bound pipe drain so detached child processes inheriting handles cannot deadlock us.
-    [void][System.Threading.Tasks.Task]::WhenAll(@($stdoutTask, $stderrTask)).Wait(5000)
+    $drainDeadline = [DateTime]::UtcNow.AddMilliseconds(5000)
+    foreach ($task in @($stdoutTask, $stderrTask)) {
+        if (-not $task.IsCompleted) {
+            $remainingMs = [Math]::Max(0, [int](($drainDeadline - [DateTime]::UtcNow).TotalMilliseconds))
+            if ($remainingMs -gt 0) {
+                try { [void]$task.Wait($remainingMs) } catch {}
+            }
+        }
+    }
     $stdOut = if ($stdoutTask.IsCompletedSuccessfully) { $stdoutTask.Result } else { "" }
     $stdErr = if ($stderrTask.IsCompletedSuccessfully) { $stderrTask.Result } else { "" }
 
