@@ -214,7 +214,10 @@ else
   echo "WARNING: System TCC.db not found at ${TCC_DB}."
 fi
 
-# Launch once to generate initial RustDesk config in the logged-in Aqua session, then set permanent password.
+# Pre-create prefs dir as the runner user (never root) so RustDesk can read/update its TOML configs.
+mkdir -p "$PREFS_DIR"
+
+# Launch once to generate initial RustDesk config (id, key_pair, salt) in the logged-in Aqua session.
 open -a "$APP_DEST"
 for _ in $(seq 1 15); do
   if [[ -f "${PREFS_DIR}/RustDesk.toml" ]]; then
@@ -239,20 +242,106 @@ sleep 2
 pkill -x RustDesk 2>/dev/null || true
 sleep 1
 
-echo "Setting permanent RustDesk password from secret..."
-RUSTDESK_BIN="$APP_BIN" RUSTDESK_PASSWORD="$PASSWORD" python3 - <<'PY'
+# On macOS without an installed root LaunchDaemon, `RustDesk --password` silently refuses
+# ("Installation and administrative privileges required!" with exit code 0), and running it
+# via sudo targets root's per-UID IPC socket instead of the runner's GUI session.
+# Write the password directly to RustDesk.toml (RustDesk 1.5.x still accepts plaintext via
+# validate_password_plain() when not in hashed "01..." format) and set verification-method
+# in RustDesk2.toml's [options] subtable.
+echo "Configuring permanent RustDesk password from secret..."
+RUSTDESK_PREFS_DIR="$PREFS_DIR" RUSTDESK_PASSWORD="$PASSWORD" python3 - <<'PY'
 import os
-import subprocess
+import re
+from pathlib import Path
 
-rd_bin = os.environ["RUSTDESK_BIN"]
+prefs_dir = Path(os.environ["RUSTDESK_PREFS_DIR"])
 password = os.environ["RUSTDESK_PASSWORD"]
-subprocess.run(
-    [rd_bin, "--password", password],
-    stdout=subprocess.DEVNULL,
-    stderr=subprocess.DEVNULL,
-    timeout=20,
-    check=True,
-)
+
+def toml_basic_string(value: str) -> str:
+    escaped = []
+    for ch in value:
+        code = ord(ch)
+        if ch == "\\":
+            escaped.append("\\\\")
+        elif ch == '"':
+            escaped.append('\\"')
+        elif ch == "\b":
+            escaped.append("\\b")
+        elif ch == "\f":
+            escaped.append("\\f")
+        elif ch == "\n":
+            escaped.append("\\n")
+        elif ch == "\r":
+            escaped.append("\\r")
+        elif ch == "\t":
+            escaped.append("\\t")
+        elif code < 0x20 or code == 0x7F:
+            escaped.append(f"\\u{code:04x}")
+        else:
+            escaped.append(ch)
+    return '"' + "".join(escaped) + '"'
+
+def set_top_level_key(text: str, key: str, raw_value: str) -> str:
+    lines = text.splitlines()
+    first_table = next((i for i, line in enumerate(lines) if re.match(r"^\s*\[", line)), len(lines))
+    key_re = re.compile(rf"^\s*{re.escape(key)}\s*=")
+    new_line = f"{key} = {raw_value}"
+    for i in range(first_table):
+        if key_re.match(lines[i]):
+            lines[i] = new_line
+            return "\n".join(lines) + "\n"
+    lines.insert(first_table, new_line)
+    return "\n".join(lines) + "\n"
+
+def set_table_key(text: str, table: str, key: str, raw_value: str) -> str:
+    lines = text.splitlines()
+    header_re = re.compile(rf"^\s*\[{re.escape(table)}\]\s*$")
+    any_header_re = re.compile(r"^\s*\[")
+    key_re = re.compile(rf"^\s*{re.escape(key)}\s*=")
+    new_line = f"{key} = {raw_value}"
+
+    start = next((i for i, line in enumerate(lines) if header_re.match(line)), None)
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append(f"[{table}]")
+        lines.append(new_line)
+        return "\n".join(lines) + "\n"
+
+    end = next((i for i in range(start + 1, len(lines)) if any_header_re.match(lines[i])), len(lines))
+    for i in range(start + 1, end):
+        if key_re.match(lines[i]):
+            lines[i] = new_line
+            return "\n".join(lines) + "\n"
+    lines.insert(start + 1, new_line)
+    return "\n".join(lines) + "\n"
+
+prefs_dir.mkdir(parents=True, exist_ok=True)
+
+cfg_path = prefs_dir / "RustDesk.toml"
+cfg_text = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
+cfg_updated = set_top_level_key(cfg_text, "password", toml_basic_string(password))
+cfg_path.write_text(cfg_updated, encoding="utf-8")
+os.chmod(cfg_path, 0o600)
+
+cfg2_path = prefs_dir / "RustDesk2.toml"
+cfg2_text = cfg2_path.read_text(encoding="utf-8") if cfg2_path.exists() else ""
+cfg2_updated = set_table_key(cfg2_text, "options", "verification-method", "'use-permanent-password'")
+cfg2_path.write_text(cfg2_updated, encoding="utf-8")
+os.chmod(cfg2_path, 0o600)
+
+try:
+    import tomllib
+    parsed_cfg = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+    parsed_cfg2 = tomllib.loads(cfg2_path.read_text(encoding="utf-8"))
+    assert parsed_cfg.get("password") == password, "RustDesk.toml password mismatch after write"
+    assert parsed_cfg2.get("options", {}).get("verification-method") == "use-permanent-password", (
+        "RustDesk2.toml verification-method mismatch after write"
+    )
+except ImportError:
+    pass
+
+print("Updated RustDesk.toml and RustDesk2.toml (permanent password set, redacted).")
 PY
 
 # Launch RustDesk inside the active GUI session.
@@ -301,6 +390,25 @@ if [[ -z "$RD_ID" ]]; then
   echo "ERROR: Could not retrieve a valid numeric RustDesk ID within timeout." >&2
   exit 1
 fi
+
+# Verify permanent password remained persisted after RustDesk started (never print value).
+RUSTDESK_PREFS_DIR="$PREFS_DIR" python3 - <<'PY'
+import os
+import re
+from pathlib import Path
+
+cfg_path = Path(os.environ["RUSTDESK_PREFS_DIR"]) / "RustDesk.toml"
+text = cfg_path.read_text(encoding="utf-8")
+try:
+    import tomllib
+    pw = str(tomllib.loads(text).get("password", ""))
+except ImportError:
+    m = re.search(r'(?m)^\s*password\s*=\s*["\']([^"\']*)["\']', text)
+    pw = m.group(1) if m else ""
+if not pw:
+    raise SystemExit("ERROR: RustDesk.toml password is empty after launching RustDesk.")
+print("Verified non-empty permanent password persisted in RustDesk.toml (redacted).")
+PY
 
 echo "=== macOS ==="
 sw_vers
