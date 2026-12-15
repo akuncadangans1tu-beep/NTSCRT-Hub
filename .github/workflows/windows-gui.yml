@@ -100,6 +100,11 @@ jobs:
         run: |
           .\scripts\windows\setup-rustdesk.ps1 -InstallDir "C:\NTSCRT"
 
+      - name: Minimize runner terminal and launch NTSCRT
+        shell: pwsh
+        run: |
+          .\scripts\windows\prepare-desktop.ps1 -InstallDir "C:\NTSCRT"
+
       - name: Publish connection summary
         shell: pwsh
         env:
@@ -121,7 +126,7 @@ jobs:
           1. Buka **[RustDesk Web Client](https://rustdesk.com/web)** di browser, atau aplikasi **[RustDesk](https://rustdesk.com/download)** di PC/HP Anda *(server publik RustDesk meminta login gratis Google/GitHub di sisi pengontrol)*.
           2. Masukkan **RustDesk ID** ``$($env:RD_ID)`` lalu klik **Connect**.
           3. Masukkan password dari secret ``RUSTDESK_PASSWORD``.
-          4. Klik dua kali shortcut **NTSCRT** di Desktop.
+          4. Terminal runner sudah otomatis di-minimize (**jangan ditutup**), dan **NTSCRT** sudah otomatis dibuka (shortcut Desktop juga tersedia).
 
           ### Catatan
           - Runner Windows GitHub-hosted tidak memiliki GPU fisik; NTSCRT dijalankan memakai **DirectX 12 WARP (software rendering)** sehingga shader berat/video real-time lebih lambat dibanding GPU asli.
@@ -168,5 +173,6 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          Stop-Process -Name "ntscrt" -Force -ErrorAction SilentlyContinue
           Stop-Service -Name "RustDesk" -Force -ErrorAction SilentlyContinue
           Remove-Item -Path "C:\NTSCRT\.stop-session" -Force -ErrorAction SilentlyContinue

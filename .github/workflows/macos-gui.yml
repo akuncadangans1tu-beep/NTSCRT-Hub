@@ -97,6 +97,11 @@ jobs:
           RUSTDESK_PASSWORD: ${{ secrets.RUSTDESK_PASSWORD }}
         run: bash ./scripts/macos/setup-rustdesk.sh
 
+      - name: Launch NTSCRT
+        shell: bash
+        run: |
+          open -a "/Applications/NTSCRT.app" || true
+
       - name: Publish connection summary
         shell: bash
         env:
@@ -125,7 +130,7 @@ jobs:
           1. Buka **[RustDesk Web Client](https://rustdesk.com/web)** di browser, atau aplikasi **[RustDesk](https://rustdesk.com/download)** di PC/Mac/HP Anda *(server publik RustDesk meminta login gratis Google/GitHub di sisi pengontrol)*.
           2. Masukkan **RustDesk ID** \`${RD_ID}\` lalu klik **Connect**.
           3. Masukkan password dari secret \`RUSTDESK_PASSWORD\`.
-          4. Jalankan **Open NTSCRT.command** di Desktop atau buka **NTSCRT** dari \`/Applications\`.
+          4. **NTSCRT** sudah otomatis dibuka (shortcut **Open NTSCRT.command** di Desktop juga tersedia).
 
           ### Catatan
           - Karena repo ini **publik**, RustDesk ID terlihat di Summary — pastikan \`RUSTDESK_PASSWORD\` panjang dan unik.
@@ -172,6 +177,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          pkill -x NTSCRT 2>/dev/null || true
           pkill -x RustDesk 2>/dev/null || true
           if [[ -f /tmp/ntscrt-caffeinate.pid ]]; then
             kill "$(cat /tmp/ntscrt-caffeinate.pid)" 2>/dev/null || true

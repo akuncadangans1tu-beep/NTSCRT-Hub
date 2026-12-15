@@ -18,7 +18,8 @@ Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCR
 ├── scripts/
 │   ├── windows/
 │   │   ├── install-ntscrt.ps1      # Unduh rilis resmi Windows x64, cek SHA-256, atur DX12 WARP & shortcut
-│   │   └── setup-rustdesk.ps1      # Pasang RustDesk, atur password dari secret, ambil ID
+│   │   ├── setup-rustdesk.ps1      # Pasang RustDesk MSI, atur password dari secret, ambil ID
+│   │   └── prepare-desktop.ps1     # Minimize terminal runner & auto-launch NTSCRT
 │   └── macos/
 │       ├── install-ntscrt.sh       # Unduh rilis resmi DMG, cek SHA-256, pasang ke /Applications
 │       └── setup-rustdesk.sh       # Pasang RustDesk (arm64/x86_64), atur izin TCC, password & ID
@@ -51,15 +52,15 @@ Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCR
    - `upload_exports`: default `false`. Jika dicentang, isi `C:\NTSCRT\Exports` diunggah sebagai Artifact saat job selesai (disimpan 1 hari — **ingat, repo ini publik**).
 3. Tunggu sampai step **Publish connection summary** selesai, lalu buka halaman **Summary** workflow untuk melihat **RustDesk ID**.
 4. Buka RustDesk di perangkat Anda → masukkan **RustDesk ID** → klik **Connect** → masukkan `RUSTDESK_PASSWORD`.
-5. Di Desktop tersedia shortcut **NTSCRT** (langsung memakai DirectX 12 WARP), **NTSCRT CLI**, **NTSCRT Exports**, dan **Stop Runner Session**.
+5. Terminal runner (`C:\ProgramData\GitHub\Host...`) otomatis di-minimize (**jangan ditutup!**), dan **NTSCRT** otomatis terbuka. Shortcut Desktop (**NTSCRT**, **NTSCRT CLI**, **NTSCRT Exports**, **Stop Runner Session**) juga tetap tersedia.
 
 ### macOS GUI (`macos-gui.yml`)
 
 1. Buka tab **Actions → macOS GUI (NTSCRT via RustDesk) → Run workflow**.
-2. Sesuaikan input (`duration_minutes`, `runner`: `macos-15` / `macos-latest` / `macos-15-intel`, `ntscrt_version`, `media_url`, `upload_exports`).
+2. Sesuaikan input (`duration_minutes`, `runner`: disarankan **`macos-15`** Apple Silicon; `macos-latest` kini mengarah ke macOS 26 Tahoe sedangkan `macos-15-intel` hanya untuk uji Intel & dijadwalkan pensiun Agustus 2027, `ntscrt_version`, `media_url`, `upload_exports`).
 3. Setelah step **Publish connection summary** selesai, salin **RustDesk ID** dari halaman **Summary** (sekaligus cek status display).
 4. Buka RustDesk di perangkat Anda → masukkan **RustDesk ID** → klik **Connect** → masukkan `RUSTDESK_PASSWORD`.
-5. Di Desktop tersedia **Open NTSCRT.command**, **Stop Session.command**, serta folder `NTSCRT-Media` dan `NTSCRT-Exports`.
+5. **NTSCRT** sudah otomatis dibuka; di Desktop juga tersedia **Open NTSCRT.command**, **Stop Session.command**, serta folder `NTSCRT-Media` dan `NTSCRT-Exports`.
 
 ---
 
