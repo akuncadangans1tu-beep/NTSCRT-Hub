@@ -37,22 +37,85 @@ function Invoke-GitHubApi {
     return Invoke-RestMethod -Uri $Uri -Headers $baseHeaders -TimeoutSec 60
 }
 
+function Sanitize-FileName {
+    param([string]$RawName)
+
+    $name = $RawName
+    if ([string]::IsNullOrWhiteSpace($name)) {
+        return ""
+    }
+    try {
+        $name = [System.Uri]::UnescapeDataString($name)
+    } catch {}
+    $name = [System.IO.Path]::GetFileName($name)
+    foreach ($c in [System.IO.Path]::GetInvalidFileNameChars()) {
+        $name = $name.Replace($c, "_")
+    }
+    $name = $name.Trim().Trim(".")
+    return $name
+}
+
 function Get-SafeFileName {
     param([string]$Url)
 
-    $parsed = [System.Uri]$Url
+    $parsed = $null
+    if (-not [System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$parsed)) {
+        throw "Invalid media URL."
+    }
     if ($parsed.Scheme -ne "https" -and $parsed.Scheme -ne "http") {
         throw "Media URL must use http:// or https:// scheme."
     }
 
-    $name = [System.IO.Path]::GetFileName($parsed.AbsolutePath)
+    $name = Sanitize-FileName -RawName $parsed.AbsolutePath
     if ([string]::IsNullOrWhiteSpace($name)) {
         $name = "media-file"
     }
-    foreach ($c in [System.IO.Path]::GetInvalidFileNameChars()) {
-        $name = $name.Replace($c, "_")
-    }
     return $name
+}
+
+function Get-ExtensionFromContentType {
+    param([string]$ContentType)
+
+    if ([string]::IsNullOrWhiteSpace($ContentType)) {
+        return ""
+    }
+    $mime = ($ContentType -split ";")[0].Trim().ToLowerInvariant()
+    switch ($mime) {
+        "video/mp4"       { return ".mp4" }
+        "video/quicktime" { return ".mov" }
+        "video/webm"      { return ".webm" }
+        "video/x-matroska" { return ".mkv" }
+        "video/x-msvideo" { return ".avi" }
+        "image/png"       { return ".png" }
+        "image/jpeg"      { return ".jpg" }
+        "image/gif"       { return ".gif" }
+        "image/webp"      { return ".webp" }
+        "image/bmp"       { return ".bmp" }
+        "image/tiff"      { return ".tif" }
+        default           { return "" }
+    }
+}
+
+function Format-ByteSize {
+    param([long]$Bytes)
+    if ($Bytes -ge 1MB) { return ("{0:N2} MB" -f ($Bytes / 1MB)) }
+    if ($Bytes -ge 1KB) { return ("{0:N1} KB" -f ($Bytes / 1KB)) }
+    return "$Bytes B"
+}
+
+function Get-HeaderFirstValue {
+    param($Headers, [string]$Key)
+    if (-not $Headers) { return "" }
+    foreach ($hKey in $Headers.Keys) {
+        if ($hKey -ieq $Key) {
+            $val = $Headers[$hKey]
+            if ($val -is [System.Array]) {
+                return ($val -join "; ")
+            }
+            return [string]$val
+        }
+    }
+    return ""
 }
 
 $trimmedVersion = $Version.Trim()
@@ -128,14 +191,101 @@ $mediaDir = Join-Path $InstallDir "Media"
 $exportsDir = Join-Path $InstallDir "Exports"
 New-Item -ItemType Directory -Path $mediaDir -Force | Out-Null
 New-Item -ItemType Directory -Path $exportsDir -Force | Out-Null
+if (-not (Test-Path -Path $mediaDir -PathType Container)) {
+    throw "Failed to create media folder at $mediaDir."
+}
+if (-not (Test-Path -Path $exportsDir -PathType Container)) {
+    throw "Failed to create exports folder at $exportsDir."
+}
+Write-Host "Media folder ready:   $mediaDir"
+Write-Host "Exports folder ready: $exportsDir"
 
-# Optional sample media preload.
+# Optional sample media preload (best-effort with clear diagnostics).
+$mediaStatus = "none"
+$mediaFile = ""
+$mediaSize = ""
+if ($null -eq $MediaUrl) {
+    $MediaUrl = ""
+}
+if ([string]::IsNullOrWhiteSpace($MediaUrl) -and -not [string]::IsNullOrWhiteSpace($env:INPUT_MEDIA_URL)) {
+    $MediaUrl = $env:INPUT_MEDIA_URL
+}
 $trimmedMediaUrl = $MediaUrl.Trim()
 if (-not [string]::IsNullOrWhiteSpace($trimmedMediaUrl)) {
-    $fileName = Get-SafeFileName -Url $trimmedMediaUrl
-    $mediaPath = Join-Path $mediaDir $fileName
-    Write-Host "Downloading optional media to $mediaPath ..."
-    Invoke-WebRequest -Uri $trimmedMediaUrl -OutFile $mediaPath -TimeoutSec 180
+    $tempMedia = Join-Path $env:TEMP ("ntscrt-media-" + [guid]::NewGuid().ToString("N"))
+    try {
+        $fallbackName = Get-SafeFileName -Url $trimmedMediaUrl
+        Write-Host "Downloading optional media URL into $mediaDir ..."
+        $resp = Invoke-WebRequest `
+            -Uri $trimmedMediaUrl `
+            -OutFile $tempMedia `
+            -PassThru `
+            -MaximumRedirection 10 `
+            -Headers @{ "User-Agent" = "Mozilla/5.0 (compatible; NTSCRT-Hub)" } `
+            -TimeoutSec 180
+
+        if (-not (Test-Path $tempMedia)) {
+            throw "Download completed without creating output file."
+        }
+        $fileLen = (Get-Item $tempMedia).Length
+        if ($fileLen -le 0) {
+            throw "Downloaded file is empty (0 bytes)."
+        }
+
+        $contentType = Get-HeaderFirstValue -Headers $resp.Headers -Key "Content-Type"
+        $mime = ($contentType -split ";")[0].Trim().ToLowerInvariant()
+        if ($mime -eq "text/html" -or $mime -eq "application/xhtml+xml") {
+            throw "URL returned an HTML web page ($mime) instead of a direct image/video file. Use a direct download link."
+        }
+
+        $chosenName = ""
+        $contentDisp = Get-HeaderFirstValue -Headers $resp.Headers -Key "Content-Disposition"
+        if ($contentDisp) {
+            if ($contentDisp -match "filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)") {
+                $chosenName = Sanitize-FileName -RawName $matches[1].Trim('"').Trim("'")
+            } elseif ($contentDisp -match 'filename\s*=\s*"([^"]+)"') {
+                $chosenName = Sanitize-FileName -RawName $matches[1]
+            } elseif ($contentDisp -match 'filename\s*=\s*([^;\s]+)') {
+                $chosenName = Sanitize-FileName -RawName $matches[1].Trim('"').Trim("'")
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($chosenName)) {
+            try {
+                $finalUri = $resp.BaseResponse.RequestMessage.RequestUri
+                if ($finalUri -and $finalUri.AbsolutePath) {
+                    $chosenName = Sanitize-FileName -RawName $finalUri.AbsolutePath
+                }
+            } catch {}
+        }
+        if ([string]::IsNullOrWhiteSpace($chosenName)) {
+            $chosenName = $fallbackName
+        }
+
+        if (-not [System.IO.Path]::HasExtension($chosenName)) {
+            $inferredExt = Get-ExtensionFromContentType -ContentType $contentType
+            if ($inferredExt) {
+                $chosenName = "$chosenName$inferredExt"
+            }
+        }
+
+        $mediaPath = Join-Path $mediaDir $chosenName
+        Move-Item -Path $tempMedia -Destination $mediaPath -Force
+        $finalBytes = (Get-Item $mediaPath).Length
+        $mediaFile = $mediaPath
+        $mediaSize = Format-ByteSize -Bytes $finalBytes
+        $mediaStatus = "downloaded"
+        Write-Host "Downloaded optional media: $mediaPath ($mediaSize, type: $mime)"
+    } catch {
+        if (Test-Path $tempMedia) {
+            Remove-Item -Path $tempMedia -Force -ErrorAction SilentlyContinue
+        }
+        $errMsg = ($_.Exception.Message -replace '[\r\n]+', ' ').Trim()
+        if ($errMsg.Length -gt 200) {
+            $errMsg = $errMsg.Substring(0, 200) + "..."
+        }
+        $mediaStatus = "failed: $errMsg"
+        Write-Host "::warning::Optional media_url download failed: $errMsg"
+    }
 }
 
 # GitHub-hosted Windows runners have no physical GPU; force DirectX 12 (WARP software rasterizer).
@@ -210,6 +360,11 @@ $cliShortcut.WorkingDirectory = $InstallDir
 $cliShortcut.Description = "Open terminal with ntscrt-cli"
 $cliShortcut.Save()
 
+$mediaShortcut = $shell.CreateShortcut((Join-Path $publicDesktop "NTSCRT Media.lnk"))
+$mediaShortcut.TargetPath = $mediaDir
+$mediaShortcut.Description = "Folder for input media files"
+$mediaShortcut.Save()
+
 $exportsShortcut = $shell.CreateShortcut((Join-Path $publicDesktop "NTSCRT Exports.lnk"))
 $exportsShortcut.TargetPath = $exportsDir
 $exportsShortcut.Description = "Folder for exported files"
@@ -232,6 +387,10 @@ Write-Host ($cliHelp | Select-Object -First 3 | Out-String).Trim()
 if ($env:GITHUB_OUTPUT) {
     "tag=$tagName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
     "asset=$($asset.name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+    "media_dir=$mediaDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+    "media_status=$mediaStatus" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+    "media_file=$mediaFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+    "media_size=$mediaSize" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 }
 
 Write-Host "NTSCRT $tagName installed successfully to $InstallDir."

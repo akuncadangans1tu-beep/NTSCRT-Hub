@@ -59,11 +59,11 @@ You cannot run workflows directly on someone else's repository, so if you still 
    - `duration_minutes`: maximum session length (`5`–`330` minutes, default `60`).
    - `runner`: `windows-latest`, `windows-2025`, or `windows-2022`.
    - `ntscrt_version`: `latest` or a specific release tag (e.g., `v0.30.4`).
-   - `media_url`: optional `http(s)` image/video URL to download directly into `C:\NTSCRT\Media`.
+   - `media_url`: optional **direct** `http(s)` image/video file URL (not a Google Drive/viewer HTML page) to download into `C:\NTSCRT\Media`. Download status is shown in the workflow **Summary** (if a link returns HTML or fails, a warning is shown without blocking the session).
    - `upload_exports`: default `false`. If enabled, the contents of `C:\NTSCRT\Exports` are uploaded as an Artifact when the job ends (retained for 1 day — **remember, this repository is public**).
 3. Wait for the **Publish connection summary** step to finish, then open the workflow **Summary** page to get your **RustDesk ID**.
 4. Open RustDesk on your device → enter the **RustDesk ID** → click **Connect** → enter `RUSTDESK_PASSWORD`.
-5. The runner console (`C:\ProgramData\GitHub\Host...`) is minimized automatically (**do not close it!**), and **NTSCRT** launches automatically. Desktop shortcuts (**NTSCRT**, **NTSCRT CLI**, **NTSCRT Exports**, **Stop Runner Session**) are also available.
+5. The runner console (`C:\ProgramData\GitHub\Host...`) is minimized automatically (**do not close it!**), and **NTSCRT** launches automatically. Desktop shortcuts (**NTSCRT**, **NTSCRT CLI**, **NTSCRT Media**, **NTSCRT Exports**, **Stop Runner Session**) are also available.
 
 ### macOS GUI (`macos-gui.yml`)
 

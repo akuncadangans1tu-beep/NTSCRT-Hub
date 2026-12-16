@@ -23,7 +23,7 @@ on:
         default: "latest"
         type: string
       media_url:
-        description: "Opsional: URL http(s) gambar/video untuk diunduh ke ~/Desktop/NTSCRT-Media"
+        description: "Opsional: URL langsung (direct link) http(s) gambar/video untuk diunduh ke ~/Desktop/NTSCRT-Media"
         required: false
         default: ""
         type: string
@@ -109,12 +109,26 @@ jobs:
           RD_VER: ${{ steps.rustdesk.outputs.rustdesk_version }}
           DISPLAY_STATUS: ${{ steps.rustdesk.outputs.display_status }}
           NTSCRT_TAG: ${{ steps.ntscrt.outputs.tag }}
+          MEDIA_DIR: ${{ steps.ntscrt.outputs.media_dir }}
+          MEDIA_STATUS: ${{ steps.ntscrt.outputs.media_status }}
+          MEDIA_FILE: ${{ steps.ntscrt.outputs.media_file }}
+          MEDIA_SIZE: ${{ steps.ntscrt.outputs.media_size }}
           DURATION: ${{ steps.check.outputs.duration_minutes }}
         run: |
           set -euo pipefail
           DISPLAY_NOTE="Display terdeteksi."
           if [[ "$DISPLAY_STATUS" != "detected" ]]; then
             DISPLAY_NOTE="⚠️ Display tidak terdeteksi — jika layar hitam, batalkan dan jalankan ulang untuk mendapat host VM baru."
+          fi
+          if [[ "$MEDIA_STATUS" == "downloaded" ]]; then
+            SAFE_FILE="${MEDIA_FILE//\`/}"
+            MEDIA_NOTE="Berhasil diunduh ke \`${SAFE_FILE}\` (${MEDIA_SIZE})"
+          elif [[ "$MEDIA_STATUS" == failed:* ]]; then
+            SAFE_ERR="${MEDIA_STATUS#failed:}"
+            SAFE_ERR="${SAFE_ERR//\`/}"
+            MEDIA_NOTE="⚠️ Gagal mengunduh \`media_url\`:${SAFE_ERR} *(folder \`${MEDIA_DIR}\` tetap siap)*"
+          else
+            MEDIA_NOTE="Tidak ada \`media_url\` (folder \`${MEDIA_DIR}\` siap dipakai di Desktop)"
           fi
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## NTSCRT macOS GUI siap dipakai (RustDesk)
@@ -124,6 +138,7 @@ jobs:
           - **RustDesk ID:** \`${RD_ID}\`
           - **Password:** gunakan nilai secret \`RUSTDESK_PASSWORD\` (tidak pernah dicetak ke log)
           - **Status Display:** ${DISPLAY_NOTE}
+          - **Media:** ${MEDIA_NOTE}
           - **Durasi maksimal:** \`${DURATION}\` menit
 
           ### Cara masuk
