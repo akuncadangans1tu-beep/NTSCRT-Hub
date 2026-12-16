@@ -1,20 +1,20 @@
 # NTSCRT-Hub
 
-Menjalankan aplikasi GUI **[NTSCRT](https://github.com/finnmckenty/NTSCRT)** di **GitHub-hosted runner** (bukan self-hosted) pada **Windows** dan **macOS**, dengan remote desktop simpel memakai **[RustDesk](https://rustdesk.com/download)** — **tanpa Tailscale dan tanpa VPN** (bisa dibuka lewat [RustDesk Web Client](https://rustdesk.com/web) di browser atau aplikasi RustDesk; server publik RustDesk meminta login gratis Google/GitHub di sisi pengontrol).
+Run the **[NTSCRT](https://github.com/finnmckenty/NTSCRT)** GUI application on **GitHub-hosted runners** (not self-hosted) across **Windows** and **macOS**, accessed through **[RustDesk](https://rustdesk.com/download)** — **no Tailscale and no VPN required** (connect via the [RustDesk Web Client](https://rustdesk.com/web) in your browser or the RustDesk app; RustDesk's public server requires a free Google/GitHub login on the controller side).
 
-Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCRT` serta rilis resmi `rustdesk/rustdesk` dengan verifikasi checksum SHA-256 dari GitHub Releases API, sehingga sesi cepat siap dipakai.
+These workflows download the **official prebuilt releases** from `finnmckenty/NTSCRT` and `rustdesk/rustdesk` with SHA-256 checksum verification via the GitHub Releases API so sessions start quickly.
 
-> **Peringatan Ketentuan Layanan (ToS) GitHub — RISIKO SUSPENSI / BAN:** Berdasarkan **[GitHub Terms for Additional Products and Features](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features)** (efektif **27 Agustus 2026**), GitHub **melarang secara eksplisit** penggunaan GitHub Actions (baik *GitHub-hosted* maupun *self-hosted*) untuk **remote desktop** (*"Use as a remote desktop or to provision remote desktop services headless or otherwise"*), serta melarang *GitHub-hosted runners* dipakai untuk aktivitas yang tidak terkait produksi, pengujian, deployment, atau publikasi proyek perangkat lunak di repository terkait. Pemakaian berlebih di repo publik atau penyalahgunaan Actions dapat berujung pada penghentian *job*, pembatasan akses Actions, penonaktifan repository, hingga **suspensi atau penghapusan akun GitHub**.
+> **GitHub Terms of Service (ToS) Warning — RISK OF SUSPENSION / BAN:** Under the **[GitHub Terms for Additional Products and Features](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features)** (effective **August 27, 2026**), GitHub **explicitly prohibits** using GitHub Actions (both *GitHub-hosted* and *self-hosted* runners) for **remote desktop** (*"Use as a remote desktop or to provision remote desktop services headless or otherwise"*), and prohibits using *GitHub-hosted runners* for any activity unrelated to the production, testing, deployment, or publication of the software project associated with the repository. Excessive usage in public repositories or misuse of Actions can result in job termination, restricted Actions access, disabling of the repository, or **suspension/termination of your GitHub account**.
 >
-> - **Jangan membuat akun gratis tambahan** untuk membagi risiko atau menghindari pembatasan — **[GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-for-service)** hanya mengizinkan satu akun gratis per orang.
-> - **Alternatif aman:** Jalankan rilis resmi [NTSCRT](https://github.com/finnmckenty/NTSCRT) langsung di PC/Mac lokal, atau gunakan VM cloud sungguhan yang memang mengizinkan akses remote desktop.
-> - **Jika akun telanjur dibatasi/disuspend:** Gunakan jalur resmi **[GitHub Appeal and Reinstatement](https://docs.github.com/en/site-policy/acceptable-use-policies/github-appeal-and-reinstatement)** (maksimal 6 bulan sejak keputusan penindakan).
+> - **Do not create extra free accounts** to spread risk or work around limits — the **[GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-for-service)** allow only one free account per person.
+> - **Safe alternatives:** Run the official [NTSCRT](https://github.com/finnmckenty/NTSCRT) release directly on your local PC/Mac, or use a dedicated cloud VM that permits remote desktop access.
+> - **If your account has already been restricted or suspended:** Use the official **[GitHub Appeal and Reinstatement](https://docs.github.com/en/site-policy/acceptable-use-policies/github-appeal-and-reinstatement)** process (within 6 months of the enforcement decision).
 
-> **Peringatan repo publik:** Repository ini bersifat **publik**, sehingga RustDesk ID yang tampil di **Summary** bisa dilihat siapa saja. Keamanan sesi bergantung penuh pada secret **`RUSTDESK_PASSWORD`** — gunakan password acak yang kuat (min. 12 karakter, jangan pakai ulang password pribadi), biarkan `upload_exports` tetap `false` untuk media pribadi, dan matikan sesi begitu selesai.
+> **Public repository notice:** This repository is **public**, so the RustDesk ID displayed in the workflow **Summary** is visible to anyone. Session security depends entirely on the **`RUSTDESK_PASSWORD`** secret — use a strong, random password (at least 12 characters, never reuse a personal password), leave `upload_exports` set to `false` for private media, and stop the session as soon as you are done.
 
 ---
 
-## Struktur Repository
+## Repository Structure
 
 ```text
 .
@@ -23,57 +23,57 @@ Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCR
 │   └── macos-gui.yml               # macOS runner + NTSCRT + RustDesk
 ├── scripts/
 │   ├── windows/
-│   │   ├── install-ntscrt.ps1      # Unduh rilis resmi Windows x64, cek SHA-256, atur DX12 WARP & shortcut
-│   │   ├── setup-rustdesk.ps1      # Pasang RustDesk MSI, atur password dari secret, ambil ID
-│   │   └── prepare-desktop.ps1     # Minimize terminal runner & auto-launch NTSCRT
+│   │   ├── install-ntscrt.ps1      # Download official Windows x64 release, verify SHA-256, configure DX12 WARP & shortcuts
+│   │   ├── setup-rustdesk.ps1      # Install RustDesk MSI, set password from secret, retrieve ID
+│   │   └── prepare-desktop.ps1     # Minimize runner console & auto-launch NTSCRT
 │   └── macos/
-│       ├── install-ntscrt.sh       # Unduh rilis resmi DMG, cek SHA-256, pasang ke /Applications
-│       └── setup-rustdesk.sh       # Pasang RustDesk (arm64/x86_64), atur izin TCC, password & ID
+│       ├── install-ntscrt.sh       # Download official DMG, verify SHA-256, install to /Applications
+│       └── setup-rustdesk.sh       # Install RustDesk (arm64/x86_64), configure TCC permissions, password & ID
 ├── .gitignore
 └── README.md
 ```
 
 ---
 
-## Cara Setup (Cuma 1 Secret!)
+## Setup (Just 1 Secret)
 
-1. Buka **Settings → Secrets and variables → Actions → New repository secret**.
-2. Tambahkan **1 secret saja**:
+1. Go to **Settings → Secrets and variables → Actions → New repository secret**.
+2. Add **1 secret**:
    - Name: `RUSTDESK_PASSWORD`
-   - Value: password pilihan Anda (**minimal 12 karakter**, unik dan acak).
-3. Untuk mengontrol runner dari perangkat Anda, pakai **[RustDesk Web Client](https://rustdesk.com/web)** langsung dari browser (tanpa install aplikasi), atau pasang aplikasi **[RustDesk](https://rustdesk.com/download)** di PC, Mac, atau HP Anda. *(Catatan: server publik RustDesk sekarang mewajibkan login gratis di sisi pengontrol memakai akun Google/GitHub.)*
+   - Value: your chosen password (**at least 12 characters**, unique and random).
+3. To control the runner from your device, open the **[RustDesk Web Client](https://rustdesk.com/web)** directly in your browser (no installation needed), or install the **[RustDesk](https://rustdesk.com/download)** app on your PC, Mac, or phone. *(Note: RustDesk's public server requires signing in with a free Google or GitHub account on the controller side.)*
 
 ---
 
-## Cara Menjalankan
+## Usage
 
 ### Windows GUI (`windows-gui.yml`)
 
-1. Buka tab **Actions → Windows GUI (NTSCRT via RustDesk) → Run workflow**.
-2. Sesuaikan input bila perlu:
-   - `duration_minutes`: durasi maksimal sesi (`5`–`330` menit, default `60`).
-   - `runner`: `windows-latest`, `windows-2025`, atau `windows-2022`.
-   - `ntscrt_version`: `latest` atau tag rilis tertentu (mis. `v0.30.4`).
-   - `media_url`: opsional, URL `http(s)` gambar/video untuk langsung diunduh ke `C:\NTSCRT\Media`.
-   - `upload_exports`: default `false`. Jika dicentang, isi `C:\NTSCRT\Exports` diunggah sebagai Artifact saat job selesai (disimpan 1 hari — **ingat, repo ini publik**).
-3. Tunggu sampai step **Publish connection summary** selesai, lalu buka halaman **Summary** workflow untuk melihat **RustDesk ID**.
-4. Buka RustDesk di perangkat Anda → masukkan **RustDesk ID** → klik **Connect** → masukkan `RUSTDESK_PASSWORD`.
-5. Terminal runner (`C:\ProgramData\GitHub\Host...`) otomatis di-minimize (**jangan ditutup!**), dan **NTSCRT** otomatis terbuka. Shortcut Desktop (**NTSCRT**, **NTSCRT CLI**, **NTSCRT Exports**, **Stop Runner Session**) juga tetap tersedia.
+1. Open **Actions → Windows GUI (NTSCRT via RustDesk) → Run workflow**.
+2. Adjust inputs as needed:
+   - `duration_minutes`: maximum session length (`5`–`330` minutes, default `60`).
+   - `runner`: `windows-latest`, `windows-2025`, or `windows-2022`.
+   - `ntscrt_version`: `latest` or a specific release tag (e.g., `v0.30.4`).
+   - `media_url`: optional `http(s)` image/video URL to download directly into `C:\NTSCRT\Media`.
+   - `upload_exports`: default `false`. If enabled, the contents of `C:\NTSCRT\Exports` are uploaded as an Artifact when the job ends (retained for 1 day — **remember, this repository is public**).
+3. Wait for the **Publish connection summary** step to finish, then open the workflow **Summary** page to get your **RustDesk ID**.
+4. Open RustDesk on your device → enter the **RustDesk ID** → click **Connect** → enter `RUSTDESK_PASSWORD`.
+5. The runner console (`C:\ProgramData\GitHub\Host...`) is minimized automatically (**do not close it!**), and **NTSCRT** launches automatically. Desktop shortcuts (**NTSCRT**, **NTSCRT CLI**, **NTSCRT Exports**, **Stop Runner Session**) are also available.
 
 ### macOS GUI (`macos-gui.yml`)
 
-1. Buka tab **Actions → macOS GUI (NTSCRT via RustDesk) → Run workflow**.
-2. Sesuaikan input (`duration_minutes`, `runner`: disarankan **`macos-15`** Apple Silicon; `macos-latest` kini mengarah ke macOS 26 Tahoe sedangkan `macos-15-intel` hanya untuk uji Intel & dijadwalkan pensiun Agustus 2027, `ntscrt_version`, `media_url`, `upload_exports`).
-3. Setelah step **Publish connection summary** selesai, salin **RustDesk ID** dari halaman **Summary** (sekaligus cek status display).
-4. Buka RustDesk di perangkat Anda → masukkan **RustDesk ID** → klik **Connect** → masukkan `RUSTDESK_PASSWORD`.
-5. **NTSCRT** sudah otomatis dibuka; di Desktop juga tersedia **Open NTSCRT.command**, **Stop Session.command**, serta folder `NTSCRT-Media` dan `NTSCRT-Exports`.
+1. Open **Actions → macOS GUI (NTSCRT via RustDesk) → Run workflow**.
+2. Adjust inputs as needed (`duration_minutes`, `runner`: **`macos-15`** Apple Silicon is recommended — `macos-latest` now points to macOS 26 Tahoe, while `macos-15-intel` is only for Intel testing and is scheduled for retirement in August 2027; `ntscrt_version`, `media_url`, `upload_exports`).
+3. After **Publish connection summary** finishes, copy the **RustDesk ID** from the workflow **Summary** page (and check the reported display status).
+4. Open RustDesk on your device → enter the **RustDesk ID** → click **Connect** → enter `RUSTDESK_PASSWORD`.
+5. **NTSCRT** launches automatically; **Open NTSCRT.command**, **Stop Session.command**, `NTSCRT-Media`, and `NTSCRT-Exports` are also available on the Desktop.
 
 ---
 
-## Catatan Penting & Keterbatasan
+## Notes & Limitations
 
-- **Performa Windows (tanpa GPU fisik):** Runner `windows-*` GitHub-hosted tidak memiliki GPU fisik sehingga NTSCRT memakai **Microsoft WARP (DirectX 12 software rendering)**. UI dan hasil shader akurat, tetapi shader berat seperti `crt-royale` dan playback video real-time lebih lambat dibanding GPU asli.
-- **Izin macOS & display:** `setup-rustdesk.sh` otomatis memasukkan izin TCC (`kTCCServiceScreenCapture`, `kTCCServiceAccessibility`, `kTCCServicePostEvent`, `kTCCServiceListenEvent`, `kTCCServiceLocalNetwork`) untuk bundle ID huruf kecil hasil `codesign` maupun binary path selama SIP nonaktif pada image runner. Jika suatu host VM tidak punya display aktif atau kebijakan image berubah di masa depan, layar bisa hitam — cek status display di **Summary** lalu batalkan/jalankan ulang jika perlu.
-- **Batas waktu & biaya runner:** Batas keras job GitHub-hosted adalah 6 jam (`timeout-minutes: 350`, durasi sesi `5`–`330` menit). Jika repo dijadikan **private** atau di-fork ke repo private, menit runner **macOS dihitung 10× lebih cepat**.
-- **Menghentikan sesi:** Gunakan shortcut **Stop Runner Session** / **Stop Session.command** di Desktop (agar cleanup & upload Artifact opsional sempat berjalan), atau klik **Cancel workflow** di tab Actions. Semua file pada VM otomatis terhapus saat job berakhir.
-- **Keamanan:** Workflow tidak pernah mencetak `RUSTDESK_PASSWORD` ke log, meneruskan seluruh input/secret lewat environment variable, memverifikasi SHA-256 setiap unduhan dari GitHub Releases, dan mematikan layanan RustDesk saat cleanup.
+- **Windows performance (no physical GPU):** GitHub-hosted `windows-*` runners do not have physical GPUs, so NTSCRT uses **Microsoft WARP (DirectX 12 software rendering)**. The UI and shader output are accurate, though heavy shaders such as `crt-royale` and real-time video playback run slower than on a hardware GPU.
+- **macOS permissions & display:** `setup-rustdesk.sh` automatically grants TCC permissions (`kTCCServiceScreenCapture`, `kTCCServiceAccessibility`, `kTCCServicePostEvent`, `kTCCServiceListenEvent`, `kTCCServiceLocalNetwork`) for both the lowercase `codesign` bundle ID and binary path while SIP is disabled on the runner image. If a VM host has no active display or runner image policies change in the future, the screen may appear black — check the display status in **Summary** and cancel/re-run if needed.
+- **Time limits & runner minutes:** The hard limit for GitHub-hosted jobs is 6 hours (`timeout-minutes: 350`, session duration `5`–`330` minutes). If this repository is made **private** or forked to a private repository, **macOS** runner minutes are billed at **10×** the Linux rate.
+- **Stopping a session:** Use the **Stop Runner Session** / **Stop Session.command** shortcut on the Desktop (so cleanup and optional Artifact upload can finish cleanly), or click **Cancel workflow** in the Actions tab. All files on the VM are automatically wiped when the job ends.
+- **Security:** The workflows never print `RUSTDESK_PASSWORD` to logs, pass all inputs/secrets through environment variables, verify SHA-256 checksums for downloads from GitHub Releases, and stop the RustDesk service during cleanup.
