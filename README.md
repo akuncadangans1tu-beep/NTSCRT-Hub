@@ -4,6 +4,12 @@ Menjalankan aplikasi GUI **[NTSCRT](https://github.com/finnmckenty/NTSCRT)** di 
 
 Workflow ini langsung mengunduh **rilis resmi prebuilt** dari `finnmckenty/NTSCRT` serta rilis resmi `rustdesk/rustdesk` dengan verifikasi checksum SHA-256 dari GitHub Releases API, sehingga sesi cepat siap dipakai.
 
+> **Peringatan Ketentuan Layanan (ToS) GitHub — RISIKO SUSPENSI / BAN:** Berdasarkan **[GitHub Terms for Additional Products and Features](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features)** (efektif **27 Agustus 2026**), GitHub **melarang secara eksplisit** penggunaan GitHub Actions (baik *GitHub-hosted* maupun *self-hosted*) untuk **remote desktop** (*"Use as a remote desktop or to provision remote desktop services headless or otherwise"*), serta melarang *GitHub-hosted runners* dipakai untuk aktivitas yang tidak terkait produksi, pengujian, deployment, atau publikasi proyek perangkat lunak di repository terkait. Pemakaian berlebih di repo publik atau penyalahgunaan Actions dapat berujung pada penghentian *job*, pembatasan akses Actions, penonaktifan repository, hingga **suspensi atau penghapusan akun GitHub**.
+>
+> - **Jangan membuat akun gratis tambahan** untuk membagi risiko atau menghindari pembatasan — **[GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-for-service)** hanya mengizinkan satu akun gratis per orang.
+> - **Alternatif aman:** Jalankan rilis resmi [NTSCRT](https://github.com/finnmckenty/NTSCRT) langsung di PC/Mac lokal, atau gunakan VM cloud sungguhan yang memang mengizinkan akses remote desktop.
+> - **Jika akun telanjur dibatasi/disuspend:** Gunakan jalur resmi **[GitHub Appeal and Reinstatement](https://docs.github.com/en/site-policy/acceptable-use-policies/github-appeal-and-reinstatement)** (maksimal 6 bulan sejak keputusan penindakan).
+
 > **Peringatan repo publik:** Repository ini bersifat **publik**, sehingga RustDesk ID yang tampil di **Summary** bisa dilihat siapa saja. Keamanan sesi bergantung penuh pada secret **`RUSTDESK_PASSWORD`** — gunakan password acak yang kuat (min. 12 karakter, jangan pakai ulang password pribadi), biarkan `upload_exports` tetap `false` untuk media pribadi, dan matikan sesi begitu selesai.
 
 ---
