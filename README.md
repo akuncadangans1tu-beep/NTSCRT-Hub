@@ -77,3 +77,11 @@ These workflows download the **official prebuilt releases** from `finnmckenty/NT
 - **Time limits & runner minutes:** The hard limit for GitHub-hosted jobs is 6 hours (`timeout-minutes: 350`, session duration `5`–`330` minutes). If this repository is made **private** or forked to a private repository, **macOS** runner minutes are billed at **10×** the Linux rate.
 - **Stopping a session:** Use the **Stop Runner Session** / **Stop Session.command** shortcut on the Desktop (so cleanup and optional Artifact upload can finish cleanly), or click **Cancel workflow** in the Actions tab. All files on the VM are automatically wiped when the job ends.
 - **Security:** The workflows never print `RUSTDESK_PASSWORD` to logs, pass all inputs/secrets through environment variables, verify SHA-256 checksums for downloads from GitHub Releases, and stop the RustDesk service during cleanup.
+
+---
+
+## Development Notes
+
+Parts of this repository—including the workflows, setup scripts, and documentation—were drafted with AI assistance. Requirements, design decisions, and revisions were directed by me, with behavior grounded in upstream documentation, issue reports, and workflow runs where available.
+
+The entire setup is just two workflow files and five readable scripts, so everything is easy to inspect. If you spot a bug, edge case, or a cleaner approach, issues and pull requests are welcome.
