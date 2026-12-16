@@ -35,13 +35,18 @@ These workflows download the **official prebuilt releases** from `finnmckenty/NT
 
 ---
 
-## Setup (Just 1 Secret)
+## Setup (Fork Your Own Copy + 1 Secret)
 
-1. Go to **Settings → Secrets and variables → Actions → New repository secret**.
-2. Add **1 secret**:
+You cannot run workflows directly on someone else's repository, so if you still choose to experiment with this (after reading the **GitHub ToS Warning** above), set up your own copy:
+
+1. **Fork this repository** by clicking **Fork** in the top-right corner → **Create fork**. *(A fork of a public repository is also public, so anyone can see the RustDesk ID printed in your workflow Summary. If you prefer a standalone private copy instead of a public fork, note that private repositories consume your account's Actions allowance—macOS minutes are billed at 10× the Linux rate—and GitHub still monitors private repositories for ToS violations.)*
+2. **Enable Actions on your fork:** open the **Actions** tab in your forked repository and click **I understand my workflows, go ahead and enable them**. *(GitHub disables workflows on new forks by default.)*
+3. **Add 1 secret in your fork:** go to **Settings → Secrets and variables → Actions → New repository secret** and add:
    - Name: `RUSTDESK_PASSWORD`
    - Value: your chosen password (**at least 12 characters**, unique and random).
-3. To control the runner from your device, open the **[RustDesk Web Client](https://rustdesk.com/web)** directly in your browser (no installation needed), or install the **[RustDesk](https://rustdesk.com/download)** app on your PC, Mac, or phone. *(Note: RustDesk's public server requires signing in with a free Google or GitHub account on the controller side.)*
+4. **Connect from your device:** open the **[RustDesk Web Client](https://rustdesk.com/web)** directly in your browser (no installation needed), or install the **[RustDesk](https://rustdesk.com/download)** app on your PC, Mac, or phone. *(Note: RustDesk's public server requires signing in with a free Google or GitHub account on the controller side.)*
+
+> **Tip:** Once finished, you can disable workflows in **Actions → select workflow → `⋯` → Disable workflow** or delete your fork.
 
 ---
 
