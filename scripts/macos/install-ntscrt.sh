@@ -138,25 +138,124 @@ echo "Installed architectures: $(lipo -archs "$APP_BIN" 2>/dev/null || file "$AP
 "$APP_BIN" help | sed -n '1,3p'
 
 mkdir -p "$MEDIA_DIR" "$EXPORTS_DIR"
+echo "Media folder ready:   ${MEDIA_DIR}"
+echo "Exports folder ready: ${EXPORTS_DIR}"
+
+MEDIA_STATUS="none"
+MEDIA_FILE=""
+MEDIA_SIZE=""
 
 if [[ -n "${MEDIA_URL// /}" ]]; then
-  SAFE_NAME="$(python3 - "$MEDIA_URL" <<'PY'
+  MEDIA_RESULT="$(python3 - "$MEDIA_URL" "$MEDIA_DIR" <<'PY'
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
+import urllib.request
+import uuid
 
 url = sys.argv[1].strip()
+media_dir = sys.argv[2]
+
 parsed = urllib.parse.urlparse(url)
 if parsed.scheme not in ("http", "https"):
-    raise SystemExit("Media URL must use http:// or https:// scheme.")
-name = os.path.basename(parsed.path) or "media-file"
-name = re.sub(r"[^A-Za-z0-9._-]", "_", name)
-print(name)
+    print("failed: Media URL must use http:// or https:// scheme.")
+    print("")
+    print("")
+    raise SystemExit(0)
+
+MIME_EXT = {
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+    "video/x-matroska": ".mkv",
+    "video/x-msvideo": ".avi",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+    "image/tiff": ".tif",
+}
+
+def sanitize(raw):
+    if not raw:
+        return ""
+    decoded = urllib.parse.unquote(raw)
+    name = os.path.basename(decoded.replace("\\", "/"))
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip().strip(".")
+    return name
+
+def fmt_size(n):
+    if n >= 1024 * 1024:
+        return f"{n / (1024 * 1024):.2f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n} B"
+
+tmp_path = os.path.join(media_dir, f".tmp-{uuid.uuid4().hex}")
+try:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; NTSCRT-Hub)"})
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        ctype = resp.headers.get("Content-Type", "")
+        mime = ctype.split(";", 1)[0].strip().lower()
+        if mime in ("text/html", "application/xhtml+xml"):
+            raise ValueError(f"URL returned an HTML web page ({mime}) instead of a direct image/video file. Use a direct download link.")
+        total = 0
+        with open(tmp_path, "wb") as f:
+            while True:
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                f.write(chunk)
+                total += len(chunk)
+        if total <= 0:
+            raise ValueError("Downloaded file is empty (0 bytes).")
+
+        chosen = ""
+        cdisp = resp.headers.get("Content-Disposition", "")
+        if cdisp:
+            m = re.search(r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)", cdisp)
+            if m:
+                chosen = sanitize(m.group(1).strip("\"'"))
+            else:
+                m = re.search(r'filename\s*=\s*"([^"]+)"', cdisp) or re.search(r"filename\s*=\s*([^;\s]+)", cdisp)
+                if m:
+                    chosen = sanitize(m.group(1).strip("\"'"))
+        if not chosen:
+            final_url = resp.geturl() or url
+            chosen = sanitize(urllib.parse.urlparse(final_url).path)
+        if not chosen:
+            chosen = sanitize(parsed.path) or "media-file"
+        if not os.path.splitext(chosen)[1] and mime in MIME_EXT:
+            chosen += MIME_EXT[mime]
+
+    dest = os.path.join(media_dir, chosen)
+    os.replace(tmp_path, dest)
+    size_txt = fmt_size(total)
+    print(f"Downloaded optional media: {dest} ({size_txt}, type: {mime})", file=sys.stderr)
+    print("downloaded")
+    print(dest)
+    print(size_txt)
+except Exception as exc:
+    if os.path.exists(tmp_path):
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+    msg = re.sub(r"[\r\n]+", " ", str(exc)).strip()
+    if len(msg) > 200:
+        msg = msg[:200] + "..."
+    print(f"::warning::Optional media_url download failed: {msg}", file=sys.stderr)
+    print(f"failed: {msg}")
+    print("")
+    print("")
 PY
 )"
-  echo "Downloading optional media to ${MEDIA_DIR}/${SAFE_NAME}..."
-  curl -fsSL --retry 3 -o "${MEDIA_DIR}/${SAFE_NAME}" "$MEDIA_URL"
+  MEDIA_STATUS="$(printf '%s\n' "$MEDIA_RESULT" | sed -n '1p')"
+  MEDIA_FILE="$(printf '%s\n' "$MEDIA_RESULT" | sed -n '2p')"
+  MEDIA_SIZE="$(printf '%s\n' "$MEDIA_RESULT" | sed -n '3p')"
 fi
 
 cat > "$HOME/Desktop/Open NTSCRT.command" <<'EOF'
@@ -193,6 +292,10 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "tag=${TAG_NAME}"
     echo "asset=${ASSET_NAME}"
     echo "exports_dir=${EXPORTS_DIR}"
+    echo "media_dir=${MEDIA_DIR}"
+    echo "media_status=${MEDIA_STATUS}"
+    echo "media_file=${MEDIA_FILE}"
+    echo "media_size=${MEDIA_SIZE}"
   } >> "$GITHUB_OUTPUT"
 fi
 

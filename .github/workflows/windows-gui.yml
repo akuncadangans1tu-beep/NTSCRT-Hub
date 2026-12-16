@@ -23,7 +23,7 @@ on:
         default: "latest"
         type: string
       media_url:
-        description: "Opsional: URL http(s) gambar/video untuk diunduh ke C:\\NTSCRT\\Media"
+        description: "Opsional: URL langsung (direct link) http(s) gambar/video untuk diunduh ke C:\\NTSCRT\\Media"
         required: false
         default: ""
         type: string
@@ -111,8 +111,21 @@ jobs:
           RD_ID: ${{ steps.rustdesk.outputs.rustdesk_id }}
           RD_VER: ${{ steps.rustdesk.outputs.rustdesk_version }}
           NTSCRT_TAG: ${{ steps.ntscrt.outputs.tag }}
+          MEDIA_DIR: ${{ steps.ntscrt.outputs.media_dir }}
+          MEDIA_STATUS: ${{ steps.ntscrt.outputs.media_status }}
+          MEDIA_FILE: ${{ steps.ntscrt.outputs.media_file }}
+          MEDIA_SIZE: ${{ steps.ntscrt.outputs.media_size }}
           DURATION: ${{ steps.check.outputs.duration_minutes }}
         run: |
+          if ($env:MEDIA_STATUS -eq "downloaded") {
+            $safeFile = ($env:MEDIA_FILE -replace '`', '')
+            $mediaNote = "Berhasil diunduh ke ``$safeFile`` ($($env:MEDIA_SIZE))"
+          } elseif ($env:MEDIA_STATUS -like "failed:*") {
+            $safeErr = ($env:MEDIA_STATUS.Substring(7).Trim() -replace '`', '')
+            $mediaNote = "⚠️ Gagal mengunduh ``media_url``: $safeErr *(folder ``$($env:MEDIA_DIR)`` tetap siap)*"
+          } else {
+            $mediaNote = "Tidak ada ``media_url`` (folder ``$($env:MEDIA_DIR)`` siap dipakai via shortcut Desktop **NTSCRT Media**)"
+          }
           $summary = @"
           ## NTSCRT Windows GUI siap dipakai (RustDesk)
 
@@ -120,13 +133,14 @@ jobs:
           - **Versi RustDesk:** ``$($env:RD_VER)``
           - **RustDesk ID:** ``$($env:RD_ID)``
           - **Password:** gunakan nilai secret ``RUSTDESK_PASSWORD`` (tidak pernah dicetak ke log)
+          - **Media:** $mediaNote
           - **Durasi maksimal:** ``$($env:DURATION)`` menit
 
           ### Cara masuk
           1. Buka **[RustDesk Web Client](https://rustdesk.com/web)** di browser, atau aplikasi **[RustDesk](https://rustdesk.com/download)** di PC/HP Anda *(server publik RustDesk meminta login gratis Google/GitHub di sisi pengontrol)*.
           2. Masukkan **RustDesk ID** ``$($env:RD_ID)`` lalu klik **Connect**.
           3. Masukkan password dari secret ``RUSTDESK_PASSWORD``.
-          4. Terminal runner sudah otomatis di-minimize (**jangan ditutup**), dan **NTSCRT** sudah otomatis dibuka (shortcut Desktop juga tersedia).
+          4. Terminal runner sudah otomatis di-minimize (**jangan ditutup**), dan **NTSCRT** sudah otomatis dibuka (shortcut Desktop **NTSCRT**, **NTSCRT Media**, dan **NTSCRT Exports** juga tersedia).
 
           ### Catatan
           - Runner Windows GitHub-hosted tidak memiliki GPU fisik; NTSCRT dijalankan memakai **DirectX 12 WARP (software rendering)** sehingga shader berat/video real-time lebih lambat dibanding GPU asli.
