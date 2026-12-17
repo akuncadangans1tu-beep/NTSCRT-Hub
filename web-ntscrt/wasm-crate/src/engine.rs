@@ -1135,7 +1135,7 @@ impl WebEngine {
                     | wgpu::TextureUsages::COPY_SRC,
                 "export scaled",
             );
-            self.dispatch_downscale(&enc, &self.area_pipe, &rendered, &out, &[rw, rh, cap, nh], (cap, nh));
+            self.dispatch_downscale(&mut enc, &self.area_pipe, &rendered, &out, &[rw, rh, cap, nh], (cap, nh));
             out
         } else {
             rendered
