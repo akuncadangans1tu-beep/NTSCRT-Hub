@@ -1369,6 +1369,15 @@ async function boot() {
   } catch (err) {
     setLoading(false);
     showError("Initialization Failed", String(err));
+    const body = $("inspector-body");
+    if (body && !state.session) {
+      body.replaceChildren(
+        el("div", {
+          class: "panel-placeholder",
+          text: "WebGPU adapter failed to start, so live controls are disabled. See the error banner above for Windows/browser setup notes.",
+        }),
+      );
+    }
     console.error(err);
   }
 }
