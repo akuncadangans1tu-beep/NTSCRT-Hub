@@ -1347,6 +1347,11 @@ async function boot() {
     setLoading(true, "Initializing WebGPU pipelines (downscale, VCR, TV receiver)...");
     state.session = await wasmMod.NtScrtSession.create("ntscrt-canvas");
     state.adapterInfo = JSON.parse(state.session.adapter_info_json());
+    if (state.adapterInfo.device_type === "Cpu") {
+      showNotice(
+        `Running on software WebGPU (${state.adapterInfo.name}). Output is 100% real NTSCRT, just slower on CPU — keep Downscale at 256–320 px for faster previews.`,
+      );
+    }
 
     loadSourcePattern(0);
     renderPresetList();
